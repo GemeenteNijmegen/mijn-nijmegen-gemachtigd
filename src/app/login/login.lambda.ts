@@ -8,7 +8,7 @@ import { errorReason } from '../../observability/errorReason';
 import { logger } from '../../observability/Logger';
 import { bindRequestLogging, resetRequestLogging, withCorrelationId } from '../../observability/RequestLogging';
 import { VerIdCache } from '../auth/verid/VerIdCache';
-import { getVerIdDisclosureConfig } from '../auth/verid/VerIdConfiguration';
+import { getVerIdClientSecret, getVerIdDisclosureConfig } from '../auth/verid/VerIdConfiguration';
 import { VerIdDisclosureFlow } from '../auth/verid/VerIdDisclosureFlow';
 import { withSecurityHeaders } from '../shared/ui/securityHeaders';
 
@@ -20,7 +20,8 @@ export async function handler(event: APIGatewayProxyEventV2, context: Context): 
     const { SESSION_TABLE } = environmentVariables(['SESSION_TABLE']);
     const cache = new VerIdCache(documentClient, SESSION_TABLE);
     const config = getVerIdDisclosureConfig();
-    const flow = new VerIdDisclosureFlow(config, cache);
+    const clientSecret = await getVerIdClientSecret();
+    const flow = new VerIdDisclosureFlow(config, cache, clientSecret);
     const requestHandler = new LoginRequestHandler({ flow });
     const response = await requestHandler.handleRequest({ method: event.queryStringParameters?.method });
     return withSecurityHeaders(withCorrelationId(response, correlationId));

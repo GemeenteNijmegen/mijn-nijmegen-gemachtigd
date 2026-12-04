@@ -1,4 +1,4 @@
-import { assertDisclosureV1JwtPayload, ICacheManager, VeridDisclosureClient } from '@ver-id/node-client';
+import { ICacheManager, VeridDisclosureClient } from '@ver-id/node-client';
 import { z } from 'zod';
 import { logger } from '../../../observability/Logger';
 import { AuthenticationFlow } from '../AuthenticationFlow';
@@ -42,40 +42,36 @@ const disclosureMappingSchema = z.object({
 
 export class VerIdDisclosureFlow implements AuthenticationFlow {
   private readonly client: VeridDisclosureClient;
-  // Alleen nodig voor complete()/finalize(). start() gebruikt dit niet, dus login geeft dit gewoon niet mee.
-  private readonly clientSecret?: string;
 
-  constructor(config: VerIdDisclosureConfig, cacheManager: ICacheManager, clientSecret?: string) {
-    this.clientSecret = clientSecret;
+  /**  
+  * Vanaf @ver-id/node-client 0.16 is het client secret ook nodig voor start(): createSession()
+  * maakt eerst een intent aan bij VerID en die controleert het secret al.
+  */
+  constructor(config: VerIdDisclosureConfig, cacheManager: ICacheManager, clientSecret: string) {
     this.client = new VeridDisclosureClient({
       issuerUri: config.issuerUri,
       clientId: config.clientId,
+      clientSecret,
       redirectUri: config.redirectUri,
-      options: { cacheManager },
+      cacheManager,
     });
   }
 
   async start(): Promise<string> {
-    // Genereert een PKCE code verifier en code challenge en een random state
-    // Slaat het op in de cache die we meegegeven hebben (session) met prefix verid
-    // Bouwt url en geeft url terug
-    const { disclosureUrl } = await this.client.generateDisclosureUrl();
-    return disclosureUrl;
+    // Genereert PKCE en state, maakt een intent aan, slaat de verifier op in de cache (session)
+    // en geeft de url terug waar de browser heen moet.
+    const { url } = await this.client.createSession();
+    return url;
   }
 
   async complete(callbackUrl: URL): Promise<AuthenticationResult> {
-    if (!this.clientSecret) {
-      throw new Error('VerID client secret ontbreekt, nodig om de disclosure af te ronden');
-    }
-    logger.info('VerID aanroep  finalize met', { callbackUrl });
-    let disclosureResponse;
+    logger.info('VerID aanroep finishSession met', { callbackUrl });
+    let jwt;
     try {
-      disclosureResponse = await this.client.finalize({
-        clientAuth: { client_secret: this.clientSecret },
-        callbackParams: callbackUrl,
-      });
+      // Wisselt de code in en verifieert de handtekening van het resultaat-token.
+      jwt = await this.client.finishSession({ callbackUrl });
     } catch (error) {
-      logger.error('VerID finalize mislukt', {
+      logger.error('VerID finishSession mislukt', {
         name: error instanceof Error ? error.name : undefined,
         message: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,
@@ -84,9 +80,10 @@ export class VerIdDisclosureFlow implements AuthenticationFlow {
       });
       throw error;
     }
-    logger.info('Finalize aanroep gelukt', { ...disclosureResponse });
-    const jwt = await this.client.decode(disclosureResponse, assertDisclosureV1JwtPayload);
-    logger.info('Decode aanroep levert jwt', { jwt });
+    if (jwt.format !== 'disclosure_v1') {
+      throw new Error(`Onverwacht VerID token formaat: ${jwt.format}`);
+    }
+    logger.info('finishSession levert jwt', { jwt });
     const mapping = disclosureMappingSchema.parse(jwt.payload.mapping);
     logger.info('Mapping aanroep gelukt', { ...mapping });
     return {

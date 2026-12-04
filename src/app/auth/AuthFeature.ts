@@ -36,9 +36,12 @@ export class AuthFeature extends Construct {
     });
     applyPageLambdaDefaults(loginFunction);
     loginFunction.addEnvironment(VERID_CONFIG_ENV_VAR, verIdConfigJson);
+    loginFunction.addEnvironment(VERID_SECRET_ARN_ENV_VAR, verIdSecret.secretArn);
     loginFunction.addEnvironment('SESSION_TABLE', props.sessionsTable.table.tableName);
     // login gebruikt de tabel alleen voor de verid cache state/PKCE, geen sessies.
     props.sessionsTable.table.grantReadWriteData(loginFunction);
+    // createSession() maakt een intent aan bij VerID en die vraagt al om het client secret.
+    verIdSecret.grantRead(loginFunction);
 
     const authFunction = new AuthFunction(this, 'auth-function', {
       description: 'Gemachtigd - Ver.ID disclosure callback',
@@ -51,7 +54,6 @@ export class AuthFeature extends Construct {
     authFunction.addEnvironment(VERID_SECRET_ARN_ENV_VAR, verIdSecret.secretArn);
     authFunction.addEnvironment('SESSION_TABLE', props.sessionsTable.table.tableName);
     props.sessionsTable.table.grantReadWriteData(authFunction);
-    // alleen de callback (dus auth) mag het client secret lezen, login heeft dat nooit nodig.
     verIdSecret.grantRead(authFunction);
 
     props.httpApi.addRoutes({

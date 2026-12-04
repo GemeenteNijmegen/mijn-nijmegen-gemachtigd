@@ -25,8 +25,8 @@ export interface VerIdDisclosureConfig {
 }
 
 /**
- * generateDisclosureUrl() heeft geen client secret nodig, alleen finalize() in de callback wel.
- * Daarom los van elkaar: login leest het secret dan nooit uit en heeft er ook geen IAM voor nodig.
+ * Config (SSM, bij deploy gebakken) en secret (Secrets Manager, runtime) apart opgehaald.
+ * Zowel login (createSession) als auth (finishSession) hebben het secret nodig.
  */
 export function getVerIdDisclosureConfig(): VerIdDisclosureConfig {
   const env = environmentVariables([VERID_CONFIG_ENV_VAR]);
